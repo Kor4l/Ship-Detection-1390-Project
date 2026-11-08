@@ -1,101 +1,128 @@
-"""top-hat, otsu, opening and closing, and connected components are here"""
-import cv2
+"""everything that happens to the images are done here. check note file for more info"""
+import os
+import glob
 import numpy as np
-from config import PipelineParams, WaterDef, CHIP_SIZE
-#opencv stuff
-def to_gray(img_bgr):
-    return cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
+import cv2
+from sklearn.model_selection import train_test_split
+DEFAULT_PARAMS={
+    "use_tophat":True,# False=top-hat removed
+    "tophat_ksize":21,# element size
+    "open_ksize":3,# 1=no opening
+    "close_ksize":3,# 1=no closing
+    "water_max_v":110,# hsv value
+    "water_max_s":120,# hsv saturation
+    "water_max_std":12,# local std dev
+    "water_std_ksize":7,# window size for local std dev
+    }
+DEFAULT_RULE={
+    "min_response":30,# empty-water check
+    "min_area":50,# min blob area
+    "max_area":2000,# max blob area
+    "min_elongation":1.0,# width of blob
+    "border_mode":"one_side",# strict or one_side or centroid or none
+    "max_centroid_dist":20,# used if border_mode==centroid
+    "min_water_frac":0.0,# land rule(0.0=off)
+    }
+FEATURE_NAMES=["response","area","elongation","sides","centroid_dist","water_frac"]
 
-def ellipse(size):
-    size = max(1, int(size))
-    return cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))
+#loading
+def load_dataset(folder):
+    paths=sorted(glob.glob(os.path.join(folder,"*.png")))
+    if not paths:raise FileNotFoundError(f"png files not in {folder}")
+    images,labels,names=[],[],[]
+    for p in paths:
+        img=cv2.imread(p,cv2.IMREAD_COLOR)
+        name=os.path.basename(p)
+        images.append(img)
+        labels.append(int(name.split("__")[0]))
+        names.append(name)
+    return np.stack(images),np.array(labels),names
 
-def white_tophat(gray, se_size):return cv2.morphologyEx(gray, cv2.MORPH_TOPHAT, ellipse(se_size))
+#splits
+def stratified_split(labels,seed=0):
+    idx=np.arange(len(labels))
+    train,rest=train_test_split(idx,test_size=0.4,stratify=labels,random_state=seed)
+    val,test=train_test_split(rest,test_size=0.5,stratify=labels[rest],random_state=seed)
+    return train,val,test
 
-def binarize(response, p: PipelineParams):
-    if p.threshold_mode == "otsu":_, mask = cv2.threshold(response, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-    elif p.threshold_mode == "global":_, mask = cv2.threshold(response, p.global_thresh, 255, cv2.THRESH_BINARY)
-    else:raise ValueError(p.threshold_mode)
+def _ellipse(k):return cv2.getStructuringElement(cv2.MORPH_ELLIPSE,(k,k))
+
+#top hat
+def response_image(img,p):
+    gray=cv2.cvtColor(img,cv2.COLOR_BGR2GRAY)
+    if p["use_tophat"]:return cv2.morphologyEx(gray,cv2.MORPH_TOPHAT,_ellipse(p["tophat_ksize"]))
+    return gray
+
+#otsu threshold
+def binary_mask(resp, p):
+    _,mask=cv2.threshold(resp,0,255,cv2.THRESH_BINARY+cv2.THRESH_OTSU)
+    if p["open_ksize"]>1:mask=cv2.morphologyEx(mask,cv2.MORPH_OPEN,_ellipse(p["open_ksize"]))
+    if p["close_ksize"]>1:mask=cv2.morphologyEx(mask,cv2.MORPH_CLOSE,_ellipse(p["close_ksize"]))
     return mask
 
-def clean_mask(mask, p: PipelineParams):
-    if p.open_size > 1:mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, ellipse(p.open_size))
-    if p.close_size > 1:mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, ellipse(p.close_size))
-    return mask
+#large blobby blob boys
+def largest_blob_features(mask):
+    H,W=mask.shape
+    n,lab,stats,cents=cv2.connectedComponentsWithStats(mask,connectivity=8)
+    if n<=1:return{"area":0,"elongation":0.0,"sides":0,"centroid_dist":float(np.hypot(H, W))}
+    i=1+int(np.argmax(stats[1:,cv2.CC_STAT_AREA]))
+    x,y,w,h,area=stats[i]
+    sides=int(x==0)+int(y==0)+int(x+w==W)+int(y+h==H)
+    cx,cy=cents[i]
+    dist=float(np.hypot(cx-(W-1)/2,cy-(H-1)/2))
+    ys,xs=np.nonzero(lab==i)
+    (_,_),(rw,rh),_=cv2.minAreaRect(np.column_stack([xs,ys]).astype(np.float32))
+    elong=max(rw,rh)/max(min(rw,rh),1.0)
+    return {"area":int(area),"elongation":float(elong),"sides":sides,"centroid_dist":dist}
 
-#blobby blob blob features
-def largest_blob_features(mask, response):
-    n, lab, stats, cents = cv2.connectedComponentsWithStats((mask > 0).astype(np.uint8), 8)
-    if n <= 1:return None
-    k = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
-    x, y, w, h, area = stats[k]
-    cx, cy = cents[k]
-    H, W = mask.shape
-    blob = lab == k
-    m = cv2.moments(blob.astype(np.uint8), binaryImage=True)
-    cov = np.array([[m["mu20"], m["mu11"]], [m["mu11"], m["mu02"]]]) / max(m["m00"], 1)
-    ev = np.sort(np.linalg.eigvalsh(cov))[::-1]
-    elongation = float(np.sqrt(ev[0] / ev[1])) if ev[1] > 1e-6 else float(max(w, h))
-    sides = []
-    if x == 0: sides.append("left")
-    if y == 0: sides.append("top")
-    if x + w >= W: sides.append("right")
-    if y + h >= H: sides.append("bottom")
-    return {
-        "area": int(area),
-        "elongation": elongation,
-        "touched_sides": sides,
-        "n_sides": len(sides),
-        "centroid_dist": float(np.hypot(cx - W / 2, cy - H / 2)),
-        "bbox": (int(x), int(y), int(w), int(h)),
-        "mean_response": float(response[blob].mean()),
-        "n_blobs": int(n - 1),}
+#water hsv
+def water_pixel_parts(img,std_ksize):
+    hsv=cv2.cvtColor(img,cv2.COLOR_BGR2HSV)
+    g=cv2.cvtColor(img,cv2.COLOR_BGR2GRAY).astype(np.float32)
+    mean=cv2.blur(g,(std_ksize,std_ksize))
+    sq=cv2.blur(g*g,(std_ksize,std_ksize))
+    std=np.sqrt(np.maximum(sq-mean*mean,0))
+    return hsv[...,2],hsv[...,1],std
 
-def border_ok(feat, p: PipelineParams):
-    if p.border_mode == "strict":return feat["n_sides"] == 0
-    if p.border_mode == "one_side":return feat["n_sides"] <= 1
-    if p.border_mode == "centroid":return feat["centroid_dist"] <= p.centroid_max_dist
-    if p.border_mode == "none":return True
-    raise ValueError(p.border_mode)
+#water chips
+def water_fraction(img,p):
+    v,s,std=water_pixel_parts(img,p["water_std_ksize"])
+    water=(v<=p["water_max_v"])&(s<=p["water_max_s"])&(std <= p["water_max_std"])
+    return float(water.mean())
 
-#water mask
-def local_std(gray, win):
-    g = gray.astype(np.float32)
-    mean = cv2.blur(g, (win, win))
-    sq = cv2.blur(g * g, (win, win))
-    return np.sqrt(np.maximum(sq - mean * mean, 0))
+#features of 1 chip
+def extract_features(img,p):
+    resp=response_image(img,p)
+    mask=binary_mask(resp,p)
+    f=largest_blob_features(mask)
+    f["response"]=float(np.percentile(resp,99)-np.median(resp))
+    f["water_frac"]=water_fraction(img,p)
+    return f
 
-def water_mask(img_bgr, wd: WaterDef):
-    hsv = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2HSV)
-    s, v = hsv[..., 1], hsv[..., 2]
-    std = local_std(to_gray(img_bgr), wd.std_window)
-    return (v <= wd.v_max) & (s <= wd.s_max) & (std <= wd.std_max)
+#features of many chips
+def extract_all(images,p):
+    feats=[extract_features(img, p)for img in images]
+    return {k:np.array([f[k]for f in feats])for k in FEATURE_NAMES}
 
-#post full chip
-def process_chip(img_bgr, p: PipelineParams, wd: WaterDef = None, keep_images=False):
-    gray = to_gray(img_bgr)
-    response = white_tophat(gray, p.se_size) if p.use_tophat else gray
-    info = {"peak_response": float(np.percentile(response, p.tophat_percentile))}
-    mask = clean_mask(binarize(response, p), p)
-    info["blob"] = largest_blob_features(mask, response)
-    if wd is not None:info["water_frac"] = float(water_mask(img_bgr, wd).mean())
-    if keep_images:info["response_img"], info["mask_img"] = response, mask
-    return info
+#array dict
+def feature_matrix(F):
+    return np.column_stack([F[k]for k in FEATURE_NAMES])
 
-def decide(info, p: PipelineParams):
-    if p.use_land_rule and info.get("water_frac", 1.0) < p.min_water_frac:return 0, "land"
-    if p.use_tophat and info["peak_response"] < p.min_tophat:return 0, "empty_water"
-    b = info["blob"]
-    if b is None:return 0, "no_blob"
-    if b["area"] < p.area_min:return 0, "area_low"
-    if b["area"] > p.area_max:return 0, "area_high"
-    if not border_ok(b, p):return 0, "border"
-    return 1, "ship"
+#decision rule thing
+def decide(F,rule):
+    weak=F["response"]<rule["min_response"]
+    land=F["water_frac"]<rule["min_water_frac"]
+    area=(F["area"]<rule["min_area"])|(F["area"]>rule["max_area"])
+    shape=F["elongation"]<rule["min_elongation"]
+    mode=rule["border_mode"]
+    if mode=="strict":border=F["sides"]>0
+    elif mode=="one_side":border=F["sides"]>1
+    elif mode=="centroid":border=F["centroid_dist"]>rule["max_centroid_dist"]
+    else:border=np.zeros(len(F["area"]),dtype=bool)
+    reason=np.select([weak,land,area,shape,border],["weak_response","land","area","shape","border"],default="ship")
+    return (reason=="ship").astype(int),reason
 
-def predict(images, p: PipelineParams, wd: WaterDef = None):
-    preds, reasons, infos = [], [], []
-    for img in images:
-        info = process_chip(img, p, wd)
-        y, r = decide(info, p)
-        preds.append(y); reasons.append(r); infos.append(info)
-    return np.array(preds), reasons, infos
+#brightness
+def bright_fraction(images,T):
+    gray=np.stack([cv2.cvtColor(im,cv2.COLOR_BGR2GRAY)for im in images])
+    return (gray>T).mean(axis=(1,2))
