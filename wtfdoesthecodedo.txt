@@ -1,0 +1,26 @@
+pipeline.py holds everything that happens to an image and it doesn’t choose any parameters.
+It loads the shipsnet PNGs and reads the label from the first character of each file name.
+It makes the stratified 60/20/20 split, so each part keeps the 1:3 ratio.
+It runs the OpenCV steps: gray, white top-hat, Otsu, opening/closing, and connected components.
+It has:
+    Blob features: area, elongation, how many sides the blob touches, and how far its centroid is from the centre.
+    Empty-water check: the “response” feature, which measures how strong the brightest part of the top-hat is.
+    Water-pixel definition: dark, low saturation and low local variance, which gives the fraction of each chip that is water.
+    decide(): the decision rule. It returns the prediction and also which check rejected each chip, and the failure analysis uses that.
+    Global-brightness baseline: the feature for the simple threshold baseline.
+
+run_experiments.py runs the whole experiment:
+(these are suggestions made by Claude. idk if we should follow them or not but we can)
+The steps are:
+1: It prints the ship ratio of each split so you can confirm the stratification worked.
+2: It counts how many training ship chips have a blob touching 0,1,2,3 or 4 sides.
+   If that’s more than a handful, the strict rule is too harsh. Validation picks between strict, one side, centroid-near-centre and no border rule.
+3: It chooses the water definition on the training split. The criterion is to flag as many no-ship chips as land as possible while keeping at least 98% of ships.
+4: It tunes the top-hat size, the open/close sizes and the rule thresholds on validation, maximising ship-class F1.
+   The land rule is in the search with an “off” option, so validation decides whether it’s needed.
+5: It tunes the baselines the same way on validation: majority class, global threshold, and your pipeline without top-hat.
+6: If your rule doesn’t beat the global threshold, it fits a shallow decision tree on the training features.
+   Validation is used only to pick the depth (1–4), and the script prints the tree.
+7: It runs the test set once and prints a results table, also saved to results/test_results.csv.
+8: It saves every test error, enlarged, into folders by type, such as FN_border or FP_land_or_structure,
+   and writes the same list to errors.csv. Those folders are your failure analysis.
