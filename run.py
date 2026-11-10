@@ -91,8 +91,133 @@ def tune_global(images,y):
 
 def predict_global(images,g):return(P.bright_fraction(images,g["T"])>=g["min_frac"]).astype(int)
 
+#im done for the week
+def main():
+    ap=argparse.ArgumentParser()
+    ap.add_argument("--data",required=True,help="folder with images")
+    ap.add_argument("--out",default="results",help="saved results")
+    ap.add_argument("--seed",type=int, default=0)
+    ap.add_argument("--force-tree",action="store_true", help="try decision tree")
+    args=ap.parse_args()
+    os.makedirs(args.out,exist_ok=True)
 
-#chat, we are so back. it is 4am give me a break
-def main():return 0
+    #step 0
+    print("\n\nStep 0")#for debug
+    X,y,names=P.load_dataset(args.data)
+    tr,va,te=P.stratified_split(y,args.seed)
+    for name,idx in [("train",tr),("val",va),("test",te)]:
+        n_ship=int(y[idx].sum())
+        print(f"{name:5s}:{len(idx):4d} chips, {n_ship} ship/{len(idx)-n_ship} no-ship(ship share {n_ship/len(idx):.3f})")
+
+    #step 1
+    print("\n\nStep 1")#for debug
+    Ftr_default=P.extract_all(X[tr],P.DEFAULT_PARAMS)
+    sides=Ftr_default["sides"][y[tr]==1]
+    for k in range(5):print(f"blob touches {k} side:{int((sides == k).sum())} ship chips")
+    n_touch = int((sides > 0).sum())
+    print(f"{n_touch}/{len(sides)} training ships touch the border.")
+    if n_touch > 10:#TODO: pick cut-off and justify cut-off
+        print("More than a handful:the strict border rule would lose real ships.\nLooser modes stay in the validation search.")
+
+    #step 2
+    print("\n\nStep 2")#for debug
+    k=P.DEFAULT_PARAMS["water_std_ksize"]
+    parts=[P.water_pixel_parts(img, k) for img in X[tr]]
+    V=np.stack([p[0] for p in parts])
+    S=np.stack([p[1] for p in parts])
+    D=np.stack([p[2] for p in parts])
+    ship_tr=y[tr]==1
+    best_w=(-1,None)
+    for w in grid(WATER_GRID):
+        frac=((V<=w["water_max_v"])&(S<=w["water_max_s"])&(D<=w["water_max_std"])).mean(axis=(1,2))
+        mostly_water=frac>=0.5
+        keep_ships=mostly_water[ship_tr].mean()
+        drop_noship=(~mostly_water[~ship_tr]).mean()#TODO:change criterion to something that separates water better maybe
+        if keep_ships>=0.98 and drop_noship>best_w[0]:best_w=(drop_noship,w)
+    if best_w[1] is None:
+        print("No definition kept 98% of ships")  #checck water_grid
+        water_def={k: P.DEFAULT_PARAMS[k] for k in WATER_GRID}
+    else:
+        water_def=best_w[1]
+        print(f"chosen {water_def}(flags {best_w[0]:.2%} of training no-ship chips as land)")
+    base={**P.DEFAULT_PARAMS,**water_def}
+
+    #step 3
+    print("\n\nStep 3")#for debug
+    f1_ours,params_ours,rule_ours=tune_rule_pipeline(X[va],y[va],base,use_tophat=True)
+    print(f"best val ship-F1={f1_ours:.3f}\nparams={params_ours}\nrule={rule_ours}")
+
+    #step 4
+    print("\n\nStep 4")#for debug
+    f1_glob,glob_params=tune_global(X[va],y[va])
+    print(f"global threshold:val ship-F1={f1_glob:.3f} {glob_params}")
+    f1_noth,params_noth,rule_noth=tune_rule_pipeline(X[va],y[va],base,use_tophat=False)
+    print(f"no top-hat:val ship-F1={f1_noth:.3f}\nmajority class:val ship-F1=0.000")
+
+    #step 5
+    use_tree=args.force_tree or f1_ours<=f1_glob
+    tree=None
+    if use_tree:
+        print("\nStep 5")#for debug
+        Ftr=P.extract_all(X[tr],params_ours)
+        Fva=P.extract_all(X[va],params_ours)
+        best_t=(-1,None)
+        for depth in [1,2,3,4]:t=DecisionTreeClassifier(max_depth=depth,class_weight="balanced",random_state=args.seed)
+        t.fit(P.feature_matrix(Ftr),y[tr])
+        f1=f1_score(y[va],t.predict(P.feature_matrix(Fva)),zero_division=0)
+        print(f"depth {depth}:val ship-F1={f1:.3f}")
+        if f1>best_t[0]:best_t=(f1,t)
+        tree=best_t[1]
+        print(export_text(tree,feature_names=P.FEATURE_NAMES))
+        if best_t[0]<=f1_ours and not args.force_tree:
+            print("keeping the rule.")
+            tree=None
+    else:print("\nStep 5 no tree needed")
+
+    #step 6
+    print("\n\nStep 6")
+    Xte,yte=X[te],y[te]
+    Fte=P.extract_all(Xte,params_ours)
+    if tree is not None:
+        pred_ours=tree.predict(P.feature_matrix(Fte))
+        reasons=np.where(pred_ours==1,"ship","tree_rejected")
+        ours_name="top-hat+tree"
+    else:
+        pred_ours,reasons=P.decide(Fte,rule_ours)
+        ours_name="top-hat+rule"
+    pred_noth,_=P.decide(P.extract_all(Xte,params_noth),rule_noth)
+    rows=[("majority class",np.zeros_like(yte)),("global threshold",predict_global(Xte,glob_params)),("no top-hat",pred_noth),(ours_name,pred_ours),]
+    print(f"{'method':18s} {'ship_F1':>8s} {'prec':>6s} {'recall':>6s} {'acc':>6s}")
+    with open(os.path.join(args.out,"test_results.csv"),"w",newline="") as fh:
+        wr=csv.writer(fh)
+        wr.writerow(["method","ship_F1","precision","recall","accuracy"])
+        for name,pred in rows:
+            s=scores(yte,pred)
+            print(f"{name:18s} {s['ship_F1']:8.3f} {s['precision']:6.3f} {s['recall']:6.3f} {s['accuracy']:6.3f}")
+            wr.writerow([name]+[f"{v:.4f}"for v in s.values()])
+    print("confusion matrix:",confusion_matrix(yte,pred_ours).tolist())
+
+    #step 7
+    print("\n\nStep 7",os.path.join(args.out,"errors"))
+    counts={}
+    with open(os.path.join(args.out,"errors.csv"),"w",newline="") as fh:
+        wr=csv.writer(fh)
+        wr.writerow(["file","true","pred","category"]+P.FEATURE_NAMES)
+        for j in range(len(yte)):
+            if pred_ours[j]==yte[j]:continue
+            if yte[j]==1:cat="FN_"+reasons[j]
+            else:#TODO:refine these categories after looking at the saved images
+                if Fte["water_frac"][j]<0.5:cat="FP_land_or_structure"
+                elif Fte["sides"][j]>0:cat="FP_partial_ship_or_edge_object"
+                else:cat="FP_bright_object_on_water"
+            counts[cat]=counts.get(cat,0)+1
+            folder=os.path.join(args.out,"errors",cat)
+            os.makedirs(folder,exist_ok=True)
+            big=cv2.resize(Xte[j],(240,240),interpolation=cv2.INTER_NEAREST)
+            cv2.imwrite(os.path.join(folder,names[te[j]]),big)
+            wr.writerow([names[te[j]],yte[j],pred_ours[j],cat]+[round(float(Fte[k][j]),3)for k in P.FEATURE_NAMES])
+    for cat,n in sorted(counts.items(),key=lambda kv:-kv[1]):print(f"{cat:32s} {n}")
+    print("\ndone",args.out)
+
 if __name__ == "__main__":
     main()

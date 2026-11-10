@@ -1,4 +1,3 @@
 what to work on
 
--the main of the run file
 -test it. 0 testing has been done
