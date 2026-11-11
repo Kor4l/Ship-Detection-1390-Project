@@ -1,0 +1,33 @@
+Testing Results
+
+Dataset: ShipsNet (4000 images)
+Train: 2400 images
+Validation: 800 images
+Test: 800 images
+
+The code runs successfully without errors.
+
+Final Test Results:
+Accuracy: 94.3%
+Ship F1 Score: 0.893
+Precision: 83.5%
+Recall: 96.0%
+
+False Positives: 38
+False Negatives: 8
+
+Baseline Comparison:
+Majority Class F1: 0.000
+Global Threshold F1: 0.444
+No Top-hat F1: 0.893
+Top-hat + Rule F1: 0.893
+
+Problems Found:
+- Some non-ship images were detected as ships.
+- Some false positives look like actual ships, so the dataset labels may need to be checked.
+- Some ships were missed because of the water, shape, border, and area checks.
+- Top-hat and no top-hat gave the same F1 score on the test set.
+
+All error images and CSV results are saved in the results folder.
+
+No changes were made to the original code.
