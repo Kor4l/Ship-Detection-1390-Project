@@ -19,11 +19,12 @@ import cv2
 from sklearn.metrics import f1_score,precision_score,recall_score,accuracy_score,confusion_matrix
 from sklearn.tree import DecisionTreeClassifier,export_text
 import pipeline as P #pp <3
+import json
 
 #search grids, edit them if you want to mess around with it
 PREPROC_GRID={
     #features re-extracted
-    "tophat_ksize":[15,21,31,41],
+    "tophat_ksize":[15,21,31,41,51,61],
     "open_ksize":[1,3,5],
     "close_ksize":[1,3,5],
     }
@@ -36,6 +37,8 @@ RULE_GRID={
     "border_mode":["strict","one_side","centroid","none"],
     "max_centroid_dist":[15,25],
     "min_water_frac":[0.0,0.3,0.5],#0.0=land rule off
+    "reject_span":[False,True],
+    "max_elongation":[1e9,10],#1e9=off
     }
 WATER_GRID={
     #chosen on training data part
@@ -153,6 +156,7 @@ def main():
     print(f"global threshold:val ship-F1={f1_glob:.3f} {glob_params}")
     f1_noth,params_noth,rule_noth=tune_rule_pipeline(X[va],y[va],base,use_tophat=False)
     print(f"no top-hat:val ship-F1={f1_noth:.3f}\nmajority class:val ship-F1=0.000")
+    with open(os.path.join(args.out,"tuned_settings.json"),"w")as fh:json.dump({"params":params_ours,"rule":rule_ours,"params_noth":params_noth,"rule_noth":rule_noth,"global":glob_params,"seed":args.seed},fh,indent=2)
 
     #step 5
     use_tree=args.force_tree or f1_ours<=f1_glob
@@ -162,11 +166,12 @@ def main():
         Ftr=P.extract_all(X[tr],params_ours)
         Fva=P.extract_all(X[va],params_ours)
         best_t=(-1,None)
-        for depth in [1,2,3,4]:t=DecisionTreeClassifier(max_depth=depth,class_weight="balanced",random_state=args.seed)
-        t.fit(P.feature_matrix(Ftr),y[tr])
-        f1=f1_score(y[va],t.predict(P.feature_matrix(Fva)),zero_division=0)
-        print(f"depth {depth}:val ship-F1={f1:.3f}")
-        if f1>best_t[0]:best_t=(f1,t)
+        for depth in [1,2,3,4]:
+            t=DecisionTreeClassifier(max_depth=depth,class_weight="balanced",random_state=args.seed)
+            t.fit(P.feature_matrix(Ftr),y[tr])
+            f1=f1_score(y[va],t.predict(P.feature_matrix(Fva)),zero_division=0)
+            print(f"depth {depth}:val ship-F1={f1:.3f}")
+            if f1>best_t[0]:best_t=(f1,t)
         tree=best_t[1]
         print(export_text(tree,feature_names=P.FEATURE_NAMES))
         if best_t[0]<=f1_ours and not args.force_tree:
@@ -186,7 +191,9 @@ def main():
         pred_ours,reasons=P.decide(Fte,rule_ours)
         ours_name="top-hat+rule"
     pred_noth,_=P.decide(P.extract_all(Xte,params_noth),rule_noth)
-    rows=[("majority class",np.zeros_like(yte)),("global threshold",predict_global(Xte,glob_params)),("no top-hat",pred_noth),(ours_name,pred_ours),]
+    pred_rule,_=P.decide(Fte,rule_ours)
+    rows=[("majority class",np.zeros_like(yte)),("global threshold",predict_global(Xte,glob_params)),("no top-hat",pred_noth),("top-hat+rule",pred_rule)]
+    if tree is not None:rows.append((ours_name,pred_ours))
     print(f"{'method':18s} {'ship_F1':>8s} {'prec':>6s} {'recall':>6s} {'acc':>6s}")
     with open(os.path.join(args.out,"test_results.csv"),"w",newline="") as fh:
         wr=csv.writer(fh)
@@ -208,6 +215,7 @@ def main():
             if yte[j]==1:cat="FN_"+reasons[j]
             else:#TODO:refine these categories after looking at the saved images
                 if Fte["water_frac"][j]<0.5:cat="FP_land_or_structure"
+                elif Fte["spans"][j]==1:cat="FP_spans_chip_bridge_or_pier"
                 elif Fte["sides"][j]>0:cat="FP_partial_ship_or_edge_object"
                 else:cat="FP_bright_object_on_water"
             counts[cat]=counts.get(cat,0)+1

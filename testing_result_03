@@ -1,0 +1,157 @@
+Step 0
+train:2400 chips, 600 ship/1800 no-ship(ship share 0.250)
+val  : 800 chips, 200 ship/600 no-ship(ship share 0.250)
+test : 800 chips, 200 ship/600 no-ship(ship share 0.250)
+
+
+Step 1
+blob touches 0 side:517 ship chips
+blob touches 1 side:54 ship chips
+blob touches 2 side:29 ship chips
+blob touches 3 side:0 ship chips
+blob touches 4 side:0 ship chips
+83/600 training ships touch the border.
+More than a handful:the strict border rule would lose real ships.
+Looser modes stay in the validation search.
+
+
+Step 2
+chosen {'water_max_v': 170, 'water_max_s': 140, 'water_max_std': 10}(flags 34.44% of training no-ship chips as land)
+
+
+Step 3
+preproc1/54 best F1 ship rn = 0.855
+preproc2/54 best F1 ship rn = 0.871
+preproc3/54 best F1 ship rn = 0.883
+preproc4/54 best F1 ship rn = 0.883
+preproc5/54 best F1 ship rn = 0.883
+preproc6/54 best F1 ship rn = 0.883
+preproc7/54 best F1 ship rn = 0.883
+preproc8/54 best F1 ship rn = 0.883
+preproc9/54 best F1 ship rn = 0.883
+preproc10/54 best F1 ship rn = 0.885
+preproc11/54 best F1 ship rn = 0.892
+preproc12/54 best F1 ship rn = 0.898
+preproc13/54 best F1 ship rn = 0.898
+preproc14/54 best F1 ship rn = 0.898
+preproc15/54 best F1 ship rn = 0.898
+preproc16/54 best F1 ship rn = 0.898
+preproc17/54 best F1 ship rn = 0.898
+preproc18/54 best F1 ship rn = 0.898
+preproc19/54 best F1 ship rn = 0.902
+preproc20/54 best F1 ship rn = 0.902
+preproc21/54 best F1 ship rn = 0.902
+preproc22/54 best F1 ship rn = 0.902
+preproc23/54 best F1 ship rn = 0.902
+preproc24/54 best F1 ship rn = 0.902
+preproc25/54 best F1 ship rn = 0.902
+preproc26/54 best F1 ship rn = 0.902
+preproc27/54 best F1 ship rn = 0.902
+preproc28/54 best F1 ship rn = 0.902
+preproc29/54 best F1 ship rn = 0.912
+preproc30/54 best F1 ship rn = 0.912
+preproc31/54 best F1 ship rn = 0.912
+preproc32/54 best F1 ship rn = 0.912
+preproc33/54 best F1 ship rn = 0.912
+preproc34/54 best F1 ship rn = 0.912
+preproc35/54 best F1 ship rn = 0.912
+preproc36/54 best F1 ship rn = 0.912
+preproc37/54 best F1 ship rn = 0.912
+preproc38/54 best F1 ship rn = 0.912
+preproc39/54 best F1 ship rn = 0.917
+preproc40/54 best F1 ship rn = 0.917
+preproc41/54 best F1 ship rn = 0.917
+preproc42/54 best F1 ship rn = 0.917
+preproc43/54 best F1 ship rn = 0.917
+preproc44/54 best F1 ship rn = 0.917
+preproc45/54 best F1 ship rn = 0.917
+preproc46/54 best F1 ship rn = 0.917
+preproc47/54 best F1 ship rn = 0.917
+preproc48/54 best F1 ship rn = 0.917
+preproc49/54 best F1 ship rn = 0.917
+preproc50/54 best F1 ship rn = 0.917
+preproc51/54 best F1 ship rn = 0.917
+preproc52/54 best F1 ship rn = 0.917
+preproc53/54 best F1 ship rn = 0.917
+preproc54/54 best F1 ship rn = 0.917
+best val ship-F1=0.917
+params={'use_tophat': True, 'tophat_ksize': 51, 'open_ksize': 1, 'close_ksize': 5, 'water_max_v': 170, 'water_max_s': 140, 'water_max_std': 10, 'water_std_ksize': 7}
+rule={'min_response': 30, 'min_area': 100, 'max_area': 2000, 'min_elongation': 2.0, 'border_mode': 'centroid', 'max_centroid_dist': 15, 'min_water_frac': 0.5, 'reject_span': False, 'max_elongation': 1000000000.0}
+
+
+Step 4
+global threshold:val ship-F1=0.468 {'T': 200, 'min_frac': 0.002}
+preproc1/9 best F1 ship rn = 0.893
+preproc2/9 best F1 ship rn = 0.893
+preproc3/9 best F1 ship rn = 0.893
+preproc4/9 best F1 ship rn = 0.893
+preproc5/9 best F1 ship rn = 0.893
+preproc6/9 best F1 ship rn = 0.893
+preproc7/9 best F1 ship rn = 0.893
+preproc8/9 best F1 ship rn = 0.893
+preproc9/9 best F1 ship rn = 0.893
+no top-hat:val ship-F1=0.893
+majority class:val ship-F1=0.000
+
+Step 5
+depth 1:val ship-F1=0.760
+depth 2:val ship-F1=0.845
+depth 3:val ship-F1=0.909
+depth 4:val ship-F1=0.921
+|--- centroid_dist <= 3.22
+|   |--- elongation <= 3.10
+|   |   |--- class: 0
+|   |--- elongation >  3.10
+|   |   |--- elongation <= 7.93
+|   |   |   |--- water_frac <= 0.58
+|   |   |   |   |--- class: 1
+|   |   |   |--- water_frac >  0.58
+|   |   |   |   |--- class: 1
+|   |   |--- elongation >  7.93
+|   |   |   |--- area <= 443.50
+|   |   |   |   |--- class: 0
+|   |   |   |--- area >  443.50
+|   |   |   |   |--- class: 0
+|--- centroid_dist >  3.22
+|   |--- sides <= 0.50
+|   |   |--- centroid_dist <= 9.83
+|   |   |   |--- water_frac <= 0.66
+|   |   |   |   |--- class: 0
+|   |   |   |--- water_frac >  0.66
+|   |   |   |   |--- class: 1
+|   |   |--- centroid_dist >  9.83
+|   |   |   |--- centroid_dist <= 25.17
+|   |   |   |   |--- class: 0
+|   |   |   |--- centroid_dist >  25.17
+|   |   |   |   |--- class: 1
+|   |--- sides >  0.50
+|   |   |--- centroid_dist <= 11.58
+|   |   |   |--- elongation <= 3.25
+|   |   |   |   |--- class: 0
+|   |   |   |--- elongation >  3.25
+|   |   |   |   |--- class: 1
+|   |   |--- centroid_dist >  11.58
+|   |   |   |--- elongation <= 1.07
+|   |   |   |   |--- class: 0
+|   |   |   |--- elongation >  1.07
+|   |   |   |   |--- class: 0
+
+
+
+Step 6
+method              ship_F1   prec recall    acc
+majority class        0.000  0.000  0.000  0.750
+global threshold      0.444  0.299  0.865  0.459
+no top-hat            0.904  0.918  0.890  0.953
+top-hat+tree          0.915  0.866  0.970  0.955
+confusion matrix: [[570, 30], [6, 194]]
+
+
+Step 7 results\errors
+FP_spans_chip_bridge_or_pier     16
+FP_land_or_structure             8
+FN_tree_rejected                 6
+FP_bright_object_on_water        5
+FP_partial_ship_or_edge_object   1
+
+done results

@@ -1,0 +1,5 @@
+method,ship_F1,precision,recall,accuracy
+majority class,0.0000,0.0000,0.0000,0.7500
+global threshold,0.4442,0.2988,0.8650,0.4587
+no top-hat,0.8925,0.8377,0.9550,0.9425
+top-hat+rule,0.8930,0.8348,0.9600,0.9425

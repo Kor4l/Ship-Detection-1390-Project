@@ -7,6 +7,7 @@ import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import pipeline as P
+import json
 
 ROOT = Path(__file__).resolve().parent
 
@@ -26,23 +27,22 @@ def main():
     print('Train:', len(train), 'Validation:', len(val), 'Test:', len(test), flush=True)
 
     # These are DEFAULT settings, NOT the validation-tuned milestone settings.
-    params = P.DEFAULT_PARAMS.copy()
-    rule = P.DEFAULT_RULE.copy()
-    print('Extracting test features using DEFAULT_PARAMS...', flush=True)
-    features = P.extract_all(images[test], params)
-    predictions, reasons = P.decide(features, rule)
-    truth = labels[test]
+    settings=json.loads((ROOT/'results'/'tuned_settings.json').read_text())
+    params,rule=settings['params'],settings['rule']
+    split=val
+    features=P.extract_all(images[split],params)
+    predictions,reasons=P.decide(features,rule)
+    truth=labels[split]
     tp = (truth == 1) & (predictions == 1)
     fp = (truth == 0) & (predictions == 1)
     fn = (truth == 1) & (predictions == 0)
-    print('Default-rule TP:', int(tp.sum()), 'FP:', int(fp.sum()), 'FN:', int(fn.sum()))
-    print('These numbers may differ from the milestone (which tuned parameters on validation).')
+    print('Validation TP:',int(tp.sum()),'FP:',int(fp.sum()),'FN:',int(fn.sum()))
 
     fields = ['file', 'true', 'pred', 'group'] + list(P.FEATURE_NAMES)
     with (output / 'test_features.csv').open('w', newline='', encoding='utf-8') as f:
         writer = csv.DictWriter(f, fieldnames=fields)
         writer.writeheader()
-        for i, idx in enumerate(test):
+        for i, idx in enumerate(split):
             group = 'TP' if tp[i] else 'FP' if fp[i] else 'FN' if fn[i] else 'other'
             row = {'file': names[idx], 'true': int(truth[i]), 'pred': int(predictions[i]), 'group': group}
             for key in P.FEATURE_NAMES:

@@ -7,6 +7,7 @@ import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 
+import json
 from pipeline import DEFAULT_PARAMS, response_image, binary_mask, extract_features
 
 ROOT = Path(__file__).resolve().parent
@@ -15,9 +16,14 @@ CSV_FILE = ROOT / 'results' / 'errors.csv'
 OUTPUT = ROOT / 'results' / 'fp_analysis'
 CATEGORIES = ['FP_partial_ship_or_edge_object', 'FP_bright_object_on_water']
 
+def load_params():
+    settings=ROOT/'results'/'tuned_settings.json'
+    if settings.exists():return json.loads(settings.read_text())['params']
+    return DEFAULT_PARAMS
 
 def main():
     OUTPUT.mkdir(parents=True, exist_ok=True)
+    params=load_params()
     saved = {}
     if CSV_FILE.exists():
         with CSV_FILE.open('r', newline='', encoding='utf-8-sig') as f:
@@ -40,9 +46,10 @@ def main():
             if img is None:
                 print('Could not read:', path.name)
                 continue
-            resp = response_image(img, DEFAULT_PARAMS)
-            mask = binary_mask(resp, DEFAULT_PARAMS)
-            features = extract_features(img, DEFAULT_PARAMS)
+            img=cv2.resize(img,(80,80),interpolation=cv2.INTER_NEAREST)
+            resp=response_image(img,params)
+            mask=binary_mask(resp,params)
+            features=extract_features(img,params)
 
             # Show exactly the largest connected component selected by pipeline.py
             count, labels, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)

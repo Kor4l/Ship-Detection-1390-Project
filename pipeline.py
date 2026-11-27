@@ -22,8 +22,10 @@ DEFAULT_RULE={
     "border_mode":"one_side",# strict or one_side or centroid or none
     "max_centroid_dist":20,# used if border_mode==centroid
     "min_water_frac":0.0,# land rule(0.0=off)
+    "reject_span":False,# True=reject blobs that run edge to edge
+    "max_elongation":1e9,# reject very long blobs
     }
-FEATURE_NAMES=["response","area","elongation","sides","centroid_dist","water_frac"]
+FEATURE_NAMES=["response","area","elongation","sides","centroid_dist","water_frac","spans"]
 
 #loading
 def load_dataset(folder):
@@ -64,16 +66,17 @@ def binary_mask(resp, p):
 def largest_blob_features(mask):
     H,W=mask.shape
     n,lab,stats,cents=cv2.connectedComponentsWithStats(mask,connectivity=8)
-    if n<=1:return{"area":0,"elongation":0.0,"sides":0,"centroid_dist":float(np.hypot(H, W))}
+    if n<=1:return{"area":0,"elongation":0.0,"sides":0,"centroid_dist":float(np.hypot(H, W)),"spans":0}
     i=1+int(np.argmax(stats[1:,cv2.CC_STAT_AREA]))
     x,y,w,h,area=stats[i]
     sides=int(x==0)+int(y==0)+int(x+w==W)+int(y+h==H)
+    spans=int((x==0 and x+w==W)or(y==0 and y+h==H))
     cx,cy=cents[i]
     dist=float(np.hypot(cx-(W-1)/2,cy-(H-1)/2))
     ys,xs=np.nonzero(lab==i)
     (_,_),(rw,rh),_=cv2.minAreaRect(np.column_stack([xs,ys]).astype(np.float32))
     elong=max(rw,rh)/max(min(rw,rh),1.0)
-    return {"area":int(area),"elongation":float(elong),"sides":sides,"centroid_dist":dist}
+    return {"area":int(area),"elongation":float(elong),"sides":sides,"centroid_dist":dist,"spans":spans}
 
 #water hsv
 def water_pixel_parts(img,std_ksize):
@@ -119,7 +122,9 @@ def decide(F,rule):
     elif mode=="one_side":border=F["sides"]>1
     elif mode=="centroid":border=F["centroid_dist"]>rule["max_centroid_dist"]
     else:border=np.zeros(len(F["area"]),dtype=bool)
-    reason=np.select([weak,land,area,shape,border],["weak_response","land","area","shape","border"],default="ship")
+    span=(F["spans"]==1)&rule["reject_span"]
+    too_long=F["elongation"]>rule["max_elongation"]
+    reason=np.select([weak,land,area,shape,border,span,too_long],["weak_response","land","area","shape","border","span","too_long"],default="ship")
     return (reason=="ship").astype(int),reason
 
 #brightness
